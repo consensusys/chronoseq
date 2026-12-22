@@ -1,0 +1,53 @@
+{
+ "epochs_final": 117,
+ "epochs_sequenced": 114,
+ "disagreements": 0,
+ "view_change_epochs": 0,
+ "cut_interval": 0.24929299999999976,
+ "vdf_mean_s": 0.750465664611842,
+ "vdf_evaluations": 456,
+ "vdf_proofs_checked": 0,
+ "vdf_proofs_valid": 0,
+ "vdf_verify_ms": null,
+ "cpu_cores_mean": 0.15502492686770802,
+ "sent_payload_kBps": 78.61066622516466,
+ "sent_lane_kBps": 11.99786250903243,
+ "sent_agree_kBps": 11.553814211266767,
+ "sent_fetch_kBps": 0.0,
+ "invalid": 0,
+ "dropped_frames": 0,
+ "view_changes_sent": 0,
+ "client": {
+  "duration": 20.0,
+  "p50": 1.179006248,
+  "p95": 1.3270289,
+  "p99": 1.377984356,
+  "rate": 200.0,
+  "receipts": 3973,
+  "receipts_by_node": [
+   934,
+   1016,
+   1032,
+   991
+  ],
+  "sent": 3973,
+  "sent_by_node": [
+   934,
+   1016,
+   1032,
+   991
+  ],
+  "sequenced_in_window": 3459,
+  "window": 3459
+ },
+ "n": 4,
+ "rate": 200.0,
+ "vdf": "sleep",
+ "t_vdf": 0.75,
+ "vdf_iters": 0,
+ "delays": true,
+ "mb_timeout": 0.05,
+ "cut_min": 0.05,
+ "crashed": null,
+ "crash_at": null
+}

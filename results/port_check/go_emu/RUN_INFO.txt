@@ -1,0 +1,2 @@
+go version go1.24.7 linux/amd64
+2026-12-19T20:56:23Z

@@ -1,0 +1,1 @@
+libsecp256k1 v0.6.0 (https://github.com/bitcoin-core/secp256k1), MIT license (COPYING). Only the files needed to compile the library with the recovery module are included; none is modified.

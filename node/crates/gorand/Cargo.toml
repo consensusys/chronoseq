@@ -1,0 +1,10 @@
+[package]
+name = "chronoseq-gorand"
+description = "Go's math/rand generator and samplers, and Go's exp and log on x86-64, bit for bit"
+version.workspace = true
+edition.workspace = true
+license = "MIT AND BSD-3-Clause"
+publish.workspace = true
+
+[dev-dependencies]
+sha2.workspace = true

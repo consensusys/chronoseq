@@ -1,0 +1,248 @@
+\documentclass[10pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{assumption}{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+\newcommand{\cs}{ChronoSeq}
+\newcommand{\Tv}{T_{\mathrm{VDF}}}
+\newcommand{\Amax}{A_{\max}}
+\newcommand{\tacc}{\tau_{\mathrm{acc}}}
+\newcommand{\tvc}{\tau_{\mathrm{vc}}}
+\newcommand{\tmin}{\tau_{\min}}
+\newcommand{\msg}[1]{\textsc{#1}}
+\setlist{nosep,leftmargin=2.2em}
+\setlist[itemize]{label=$\bullet$}% bullet from the math font, so that no bitmap font is embedded
+\emergencystretch=3em
+\pdfinfoomitdate=1 \pdftrailerid{} \pdfsuppressptexinfo=-1
+
+\title{\cs{}: A Decentralized Layer-2 Sequencer with Commit-then-Randomize Ordering\\[2pt]
+\large Extended version: protocol rules and full proofs}
+\author{Anonymous Author(s)\\ \small Supplement to a submission under double-anonymous review}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent This document supplements the conference paper. Section~\ref{sec:model} repeats the model, Section~\ref{sec:rules} states the protocol as numbered rules, in the form in which our implementation executes them, and Sections~\ref{sec:basic} to~\ref{sec:seed} prove Theorems~1 to~3 and Proposition~1 of the paper in full. Section~\ref{sec:fail} states what remains when an assumption fails, and Section~\ref{sec:impl} lists how the implementation encodes the messages. Theorem, lemma and definition numbers of the paper are given in parentheses where they differ.
+
+\section{Model and notation}
+\label{sec:model}
+
+There are $n$ sequencer nodes, of which at most $f=\lfloor (n-1)/3\rfloor$ are Byzantine (faulty); the others are honest. Quorums have size $q=n-f$, so $n\ge 3f+1$ and $q\ge 2f+1$. The adversary is static: it corrupts its nodes before the leader permutation $\pi$ of the committee configuration is drawn. It controls any number of clients and schedules all messages, subject to partial synchrony: there is an unknown global stabilization time (GST) after which every message sent by an honest node to an honest node at time $s$ arrives by $\max(s,\mathrm{GST})+\delta$, for a known bound $\delta$. Local computation takes no time, and local timers measure real time; Section~\ref{sec:impl} says how the implementation accounts for the time that verification takes.
+
+Nodes know each other's public keys. Signatures are unforgeable and unique (BLS): for a key and a message there is one valid signature, so the signature of an honest node on a message is unpredictable to everyone else until that node releases it. $H$ is a random oracle and $D(m)$ is the digest of $m$ under $H$. The VDF has unique outputs. Honest nodes evaluate it at difficulty $\lambda$ in time $\Tv(\lambda)$. For an input that the adversary cannot predict before time $\alpha$, the adversary does not know the output before $\alpha+\Tv(\lambda)/\Amax$, however many inputs it evaluates in parallel.
+
+The protocol parameters are the acceptance window $\tacc$, the pacing interval $\tmin$, the view-change timeout $\tvc$ and the difficulty floor $\lambda_{\min}$. The seed window is $W=\tacc+2\delta$. The theorems assume
+\begin{equation}\label{eq:params}
+\tacc\ge 4\delta,\qquad \tmin\le\delta,\qquad \tvc>W,\qquad \Tv(\lambda_{\min})>\Amax W .
+\end{equation}
+
+\section{Protocol rules}
+\label{sec:rules}
+
+\paragraph{Lanes.} Each node $i$ owns lane $i$, a chain of vertices $w=(i,h,D(\text{parent}),\text{payload})$ with heights $h=0,1,\dots$
+\begin{enumerate}[label=(R\arabic*)]
+\item\label{r:ack} An honest node $j$ acknowledges (signs) $(i,h,D(w))$ only if it stores $w$, every transaction in $w$ carries a valid client signature, $j$ has acknowledged the parent of $w$ at $(i,h-1)$, $j$ has acknowledged no other vertex at $(i,h)$, and lane $i$ is within its rate limit at $j$.
+\item\label{r:cert} Any $q$ acknowledgments of $(i,h,d)$ form the availability certificate $\mathit{cert}(i,h)$ with digest $d$. Its creator broadcasts it. A node \emph{holds} a certificate once it has verified it. The tips of node $j$ at time $s$, $\mathrm{tips}_j(s)$, give for every lane the number of vertices up to the highest one whose certificate $j$ holds.
+\end{enumerate}
+
+\paragraph{Bundles and messages.} A cut $C$ assigns each lane $i$ a height $C[i]$. A bundle of epoch $t$ is $\beta=(t,D(\beta_{t-1}),C,\mathit{d},E,\lambda_{t+1},v_\beta,D(N))$, where $\mathit{d}[i]$ is the digest of $\mathit{cert}(i,C[i]-1)$, $E$ is a set of at least $q$ \msg{Endorse} messages for epoch $t-1$ from distinct nodes (the genesis constant for $t=0$), $v_\beta$ is the view in which $\beta$ is first proposed, and $N$ is the new-view set of that view (empty for view 0). The messages of epoch $t$ and view $v$ are $\langle\msg{Propose},t,v,\beta,N_v\rangle$, signed by the leader $L(t,v)=\pi((t+v)\bmod n)$, $\langle\msg{Prepare},t,v,D(\beta)\rangle$, $\langle\msg{Commit},t,v,D(\beta)\rangle$, $\langle\msg{ViewChange},t,v,\mathit{lock},\mathit{PC},\mathit{tips}\rangle$ and $\langle\msg{Endorse},t,D(\beta),\mathit{tips}\rangle$, each signed by its sender. A \emph{prepare certificate} $\mathit{PC}(t,v,d)$ consists of $q$ \msg{Prepare} messages for $(t,v,d)$ from distinct nodes, and a \emph{commit certificate} $\mathit{CC}(t,v,d)$ of $q$ such \msg{Commit} messages. A bundle is \emph{fresh in view $v$} if $v_\beta=v$.
+
+Every node keeps, per epoch, a current view (initially 0), a lock (initially none) and its highest prepare certificate. A node \emph{enters} epoch $t$ when it has entered epoch $t-1$ and holds $\beta_{t-1}$ and a commit certificate for it; all nodes have entered epoch~0 at the start.
+
+\paragraph{Finalization and endorsement.}
+\begin{enumerate}[label=(R\arabic*),resume]
+\item\label{r:final} A node finalizes $d$ in epoch $t$ when it first holds a commit certificate $\mathit{CC}(t,v,d)$, from any view and at any time. It then forwards the certificate to all nodes, once, and at once sends $\langle\msg{Endorse},t,d,\mathrm{tips}\rangle$ with its current tips to all nodes. The copy for $L(t+1,0)$ carries the certificates of the reported tips. If the node does not hold the bundle with digest $d$, it requests it from $f+1$ signers of the certificate.
+\item\label{r:fetch} A node that holds $f+1$ \msg{Prepare} messages for a bundle it has not received requests the bundle from their senders after a grace period of $\delta/4$. A node answers a request for a bundle that it holds.
+\end{enumerate}
+
+\paragraph{Reference times.}
+\begin{definition}[Reference time; Definition~3 of the paper]\label{def:ref}
+In view 0 of epoch $t\ge1$, the reference time $r_j(t,0)$ of node $j$ is the first time at which $j$ holds $f+1$ \msg{Endorse} messages for epoch $t-1$ and one digest from distinct nodes, or a \msg{Propose} of view 0 whose $E$ is valid. In view $v\ge1$, $r_j(t,v)$ is the first time at which $j$ holds $f+1$ \msg{ViewChange} messages for $(t,v)$ from distinct nodes, received directly, as forwarded evidence or inside the $N_v$ of a proposal.
+\end{definition}
+
+\paragraph{Proposals.}
+\begin{enumerate}[label=(R\arabic*),resume]
+\item\label{r:lead0} $p=L(t,0)$ proposes once it has entered epoch $t$, holds $q$ \emph{usable} \msg{Endorse} messages for $(t-1,D(\beta_{t-1}))$, and at least $\tmin$ has passed since it first held $\beta_{t-1}$ or a commit certificate for it. A message is usable if $p$ holds the certificates of all tips it reports. The proposal is the fresh bundle with $E$ equal to these $q$ messages, $C=\max(C_{t-1},\mathrm{tips}_p(\mathrm{now}))$, $v_\beta=0$ and empty $N$, together with the certificates $\mathit{cert}(i,C[i]-1)$ of the lanes with $C[i]>C_{t-1}[i]$.
+\item\label{r:leadv} $p=L(t,v)$, $v\ge1$, proposes once $r_p(t,v)+2\delta$ has passed and it holds $q$ usable \msg{ViewChange} messages for $(t,v)$. A \msg{ViewChange} is usable if $p$ holds the certificates of its tips and, if it reports a prepare certificate, the bundle of that certificate; $p$ may also use a message that reports a prepare certificate whose bundle it has fetched. $N_v$ is the set of all usable messages that $p$ holds. If $N_v$ reports a prepare certificate, $p$ re-proposes the bundle of the one from the highest view, unchanged. Otherwise it proposes a fresh bundle as in \ref{r:lead0}, with $v_\beta=v$ and $N=N_v$, whose cut is also at least every tip report in $N_v$.
+\end{enumerate}
+
+\begin{definition}[Valid proposal; Definition~4 of the paper]\label{def:valid}
+Node $j$, in view $v$ of epoch $t$, accepts $\langle\msg{Propose},t,v,\beta,N_v\rangle$ that arrives at time $a$ if
+\begin{enumerate}[label=(V\arabic*)]
+\item $a\le r_j(t,v)+\tacc$;
+\item the proposal is signed by $L(t,v)$; if $v\ge1$, $N_v$ consists of at least $q$ valid \msg{ViewChange} messages for $(t,v)$ from distinct nodes. If $N_v$ reports a prepare certificate, $\beta$ is the bundle of the one from the highest view (a \emph{justified re-proposal}). Otherwise $\beta$ is fresh in view $v$ with $N=N_v$, it names $D(\beta_{t-1})$, its $E$ consists of at least $q$ valid \msg{Endorse} messages for $(t-1,D(\beta_{t-1}))$ from distinct nodes, $C\ge C_{t-1}$, and $j$ holds, or the proposal carries, the certificate with digest $\mathit{d}[i]$ of every lane $i$ with $C[i]>C_{t-1}[i]$;
+\item if $\beta$ is fresh, $C$ is at least every tip report in $E$ and in $N_v$;
+\item $j$ has sent no \msg{Prepare} in view $v$ of epoch $t$, and $j$ is unlocked, or locked on $\beta$, or $\beta$ is a justified re-proposal whose prepare certificate is from a later view than $j$'s lock;
+\item $\lambda_{t+1}\in[\lambda_t/\rho,\rho\lambda_t]\cap[\lambda_{\min},\infty)$.
+\end{enumerate}
+\end{definition}
+V1 and V4 depend on the state of $j$. V2, V3 and V5 depend on the proposal and on $\beta_{t-1}$ only, so all honest nodes judge them alike.
+
+\paragraph{Votes, locks and view changes.}
+\begin{enumerate}[label=(R\arabic*),resume]
+\item\label{r:prep} A node that has entered epoch $t$ and whose current view is $v$ sends \msg{Prepare} for the first proposal of view $v$ that is valid at it, and starts evaluating the VDF on it. A proposal that arrives before the node has entered epoch $t$ is judged then, with its arrival time.
+\item\label{r:lock} A node whose current view is $v$ and that holds $\beta$ and $\mathit{PC}(t,v,D(\beta))$ by time $r_j(t,v)+\tacc+\delta$ locks $\beta$ in view $v$ and sends \msg{Commit} for $(t,v,D(\beta))$. Its lock is then $(v,\beta)$.
+\item\label{r:timer} If a node has not finalized epoch $t$ and its current view is still $v$ at time $r_j(t,v)+\tvc$, it sets its current view to $v+1$ and sends \msg{ViewChange} for $(t,v+1)$ with its lock, its highest prepare certificate and its tips to all nodes. The copy for $L(t,v+1)$ carries the certificates of the tips and the bundle of the reported prepare certificate.
+\item\label{r:enter} At $r_j(t,v)$, $v\ge1$, a node forwards $f+1$ of the \msg{ViewChange} messages that define it to all nodes, once; unless it has finalized epoch $t$, it sends its own \msg{ViewChange} for $(t,v)$ as in \ref{r:timer} if it has not done so, and sets its current view to $v$ if it was lower. The timer of \ref{r:timer} for view $v$ runs from $r_j(t,v)$.
+\end{enumerate}
+
+\paragraph{Seed and order.} For a final bundle $\beta_t$, the VDF input is $x_t=H(\textsc{Seed}\,\|\,t\,\|\,D(\beta_t))$, its output is $y_t=\mathrm{VDF}(x_t,\lambda_t)$, and the seed is $s_t=H(\textsc{Beacon}\,\|\,t\,\|\,y_t)$. The epoch orders the transactions of the vertices in $\Delta_t=\{(i,h):C_{t-1}[i]\le h<C_t[i]\}$ and of the carry-over set by the ticket $\tau(u)=H(\textsc{Ticket}\,\|\,s_t\,\|\,u)$ of their sender $u$, after de-duplication by (sender, nonce), as Section~IV-C of the paper describes.
+
+\section{Basic lemmas}
+\label{sec:basic}
+
+\begin{lemma}[Quorums]\label{lem:q}
+Any two sets of $q$ nodes share at least $f+1$ nodes, hence an honest node. Any set of $q$ nodes and any set of $f+1$ honest nodes share a node. Any set of $q$ nodes contains at least $q-f\ge f+1$ honest nodes.
+\end{lemma}
+\begin{proof}
+$2q-n=n-2f\ge f+1$, and $q+(f+1)=n+1>n$. The last claim holds because at most $f$ nodes are faulty and $q-f=n-2f\ge f+1$.
+\end{proof}
+
+\begin{lemma}[Lane uniqueness; Lemma~1 of the paper]\label{lem:lane}
+For every $(i,h)$, at most one vertex is certified. A certified vertex and all its lane ancestors are stored by at least $f+1$ honest nodes.
+\end{lemma}
+\begin{proof}
+Two certificates for $(i,h)$ share an honest acknowledger (Lemma~\ref{lem:q}), which acknowledges at most one vertex at $(i,h)$ by \ref{r:ack}. A certificate contains the acknowledgments of at least $f+1$ honest nodes. Each of them stores the vertex and, by \ref{r:ack}, acknowledged and stored its parent before; induction on $h$ gives the second claim. The ancestors are determined by the chain of parent digests.
+\end{proof}
+
+\begin{lemma}[One candidate per view]\label{lem:onepc}
+In every view $v$ of every epoch $t$, at most one digest ever receives \msg{Prepare} messages from $q-f$ honest nodes. In particular, at most one digest has a prepare certificate in view $v$, and at most one has a commit certificate, and a commit certificate for $d$ implies a prepare certificate for $d$ of the same view that at least $f+1$ honest nodes held.
+\end{lemma}
+\begin{proof}
+An honest node sends at most one \msg{Prepare} per view (V4, \ref{r:prep}). Two digests with $q-f$ honest \msg{Prepare} messages each would need $2(q-f)=2n-4f$ distinct honest nodes, but there are at most $n-f$ of them and $2n-4f>n-f$ because $n>3f$. A prepare certificate contains at least $q-f$ honest \msg{Prepare} messages (Lemma~\ref{lem:q}). A commit certificate contains \msg{Commit} messages of at least $q-f\ge f+1$ honest nodes, and each of them sent it under \ref{r:lock}, holding a prepare certificate of the same view and digest.
+\end{proof}
+
+\begin{lemma}[Locks]\label{lem:lock}
+If at least $f+1$ honest nodes lock $\beta$ in view $v$ of epoch $t$, then in every view $v'>v$ of epoch $t$ no bundle other than $\beta$ obtains a prepare certificate. Hence no bundle other than $\beta$ is ever finalized in epoch $t$.
+\end{lemma}
+\begin{proof}
+Let $S$ be the set of those honest nodes, and suppose the claim holds for all views $u$ with $v<u<v'$. A node of $S$ changes its lock only by \ref{r:lock}, which needs a prepare certificate of a later view, so by the induction hypothesis every node of $S$ is locked on $\beta$, in a view at least $v$, as long as its current view is at most $v'$. Suppose $\mathit{PC}(t,v',d')$ exists with $d'\ne D(\beta)$. It contains \msg{Prepare} messages of $q$ nodes, one of which is in $S$ (Lemma~\ref{lem:q}). By V4, that node accepted the proposal only because it was a justified re-proposal with a prepare certificate for $d'$ from a view $u$ later than its lock, so $v<u<v'$, which contradicts the induction hypothesis. For the last claim, a bundle finalized in a view $v'>v$ has a prepare certificate of view $v'$ by Lemma~\ref{lem:onepc}, so it is $\beta$; one finalized in view $v$ has a prepare certificate of view $v$, as has $\beta$, so it is $\beta$; and if a bundle $\beta'\neq\beta$ were finalized in a view $u<v$, at least $f+1$ honest nodes would have locked $\beta'$ in view $u$ (Lemma~\ref{lem:onepc}), and by the first claim applied to $\beta'$ no other bundle could have a prepare certificate in view $v$, whereas the nodes of $S$ locked $\beta$ with one.
+\end{proof}
+
+\section{Consistency}
+
+\begin{theorem}[Consistency; Theorem~1 of the paper]\label{thm:cons}
+If honest nodes $j$ and $j'$ output the ordered list $L_t$ of epoch $t$, they output the same list. Hence all honest output logs are prefixes of one another.
+\end{theorem}
+\begin{proof}
+\emph{Agreement on bundles.} Suppose $j$ finalizes $d$ with $\mathit{CC}(t,v,d)$ and $j'$ finalizes $d'$ with $\mathit{CC}(t,v',d')$, $v\le v'$. By Lemma~\ref{lem:onepc}, at least $f+1$ honest nodes locked $d$ in view $v$, so $d'=d$ by Lemma~\ref{lem:lock}. A fresh bundle names $D(\beta_{t-1})$, and honest nodes prepare it only if this is the digest they finalized in epoch $t-1$ (V2); as every finalized bundle has a prepare certificate, which contains honest \msg{Prepare} messages, induction on $t$ shows that all honest nodes finalize the same sequence $\beta_0,\beta_1,\dots$
+
+\emph{Same output.} $\beta_{t-1}$ and $\beta_t$ fix $C_{t-1}$, $C_t$, the tip digests and $\lambda_t$. By Lemma~\ref{lem:lane}, every $(i,h)\in\Delta_t$ names one vertex, determined by the tip digest and the chain of parent digests, and at least $f+1$ honest nodes store it, so every honest node can obtain it. VDF uniqueness gives one $y_t$ and one seed $s_t$. De-duplication, the carry-over set, the tickets, the sort (ties broken by sender and nonce) and the batches are deterministic functions of the vertices of $\Delta_t$, of $s_t$ and of the state after epoch $t-1$, which is equal at $j$ and $j'$ by induction on $t$. A node that lacks a vertex of $\Delta_t$ outputs later, not differently.
+\end{proof}
+Consistency needs neither synchrony nor the VDF timing condition.
+
+\section{Liveness and bounded inclusion}
+\label{sec:live}
+
+Throughout this section, all times are after GST. Let $F_{e}$ denote the time at which the first honest node finalizes epoch $e$. We assume that every honest node has entered epoch $t-1$ by $F_{t-2}+3\delta$ (all nodes have entered epoch 0 at the start). Lemma~\ref{lem:avail}(c) reproduces this assumption for epoch $t$, so it holds for all later epochs by induction. It can fail only for a node that was cut off before GST and needs state transfer, which we do not model.
+
+\begin{lemma}[Endorsements and bundles]\label{lem:avail}
+Let $F$ be the time at which the first honest node finalizes epoch $t-1$, with bundle $\beta_{t-1}$. Then (a) every honest node sends its \msg{Endorse} for $(t-1,D(\beta_{t-1}))$ in $[F,F+\delta]$; (b) the reference time of every honest $j$ for view 0 of epoch $t$ satisfies $F\le r_j(t,0)\le F+2\delta$; (c) every honest node has entered epoch $t$ by $F+3\delta$.
+\end{lemma}
+\begin{proof}
+(a) No honest node holds a commit certificate of epoch $t-1$ before $F$. The first one forwards it at $F$ (\ref{r:final}), so every honest node holds it by $F+\delta$ and endorses at once, whether or not it holds the bundle. By Theorem~\ref{thm:cons} all endorse the same digest. (b) Any $f+1$ \msg{Endorse} messages for one digest, and the $E$ of any valid proposal, contain an honest \msg{Endorse}, which was sent at $F$ or later; hence $r_j\ge F$. All $n-f\ge f+1$ honest \msg{Endorse} messages reach $j$ by $F+2\delta$. (c) An honest node that lacks $\beta_{t-1}$ when it finalizes requests it from $f+1$ signers of the commit certificate by $F+\delta$. One of them is honest and holds the bundle, because an honest node sends \msg{Commit} only when it holds the bundle (\ref{r:lock}); its answer arrives by $F+3\delta$. By assumption the node has entered epoch $t-1$ by $F_{t-2}+3\delta\le F+3\delta$, so it enters epoch $t$ by $F+3\delta$. Here $F_{t-2}\le F$, because a commit certificate of epoch $t-1$ implies a prepare certificate (Lemma~\ref{lem:onepc}), and an honest node sends \msg{Prepare} in epoch $t-1$ only after it has entered that epoch, hence after it has finalized epoch $t-2$.
+\end{proof}
+
+\begin{theorem}[Liveness and bounded inclusion; Theorem~2 of the paper]\label{thm:live}
+Assume~\eqref{eq:params} without its last condition. (i) If epoch $t$ reaches view $v$, that is, some honest node has a reference time for view $v$, and $L(t,v)$ is honest, then every honest node finalizes epoch $t$ in view $v$ or earlier. If no honest node finalizes before, every honest node accepts and locks the bundle that $L(t,v)$ proposes, and all honest nodes finalize within $6\delta\le W$ of the earliest honest reference time of view $v$. (ii) If the first honest leader of epoch $t$ is $L(t,v)$, every honest node finalizes epoch $t$ at most $v(\tvc+3\delta)$ later than the bound that holds for $v=0$. (iii) At any time, before or after GST, a vertex whose certificate at least $f+1$ honest nodes hold when they endorse epoch $t-1$ is in $C_t$.
+\end{theorem}
+\begin{proof}
+If an honest node finalizes epoch $t$ at some time, every honest node does within $\delta$ (\ref{r:final}). So assume below that no honest node has finalized epoch $t$ at the times considered.
+
+\emph{(i), view 0.} Let $F$ be as in Lemma~\ref{lem:avail} and $p=L(t,0)$ honest. By Lemma~\ref{lem:avail}, $p$ has entered epoch $t$ by $F+3\delta$ and holds all honest \msg{Endorse} messages by $F+2\delta$; those sent to $p$ carry the certificates of their tips, so they are usable, and there are at least $q$ of them. $p$ first held $\beta_{t-1}$ or its commit certificate by $F+\delta$, so the pacing condition of \ref{r:lead0} is met by $F+\delta+\tmin\le F+2\delta$. Hence $p$ proposes at some time $P\le F+3\delta$. (If $p$ held $\beta_{t-1}$ when it finalized, $P\le F+2\delta+\tmin$.)
+
+The proposal arrives at every honest $j$ by $P+\delta\le F+4\delta\le r_j(t,0)+\tacc$, using $r_j\ge F$ and $\tacc\ge4\delta$; if it arrives before $j$ holds $f+1$ \msg{Endorse} messages, its arrival is $j$'s reference time, so V1 holds in either case. V2 and V5 hold for a bundle built by \ref{r:lead0}. V3 holds because $p$ used only messages whose reported tips it could certify, so its own tips, and therefore $C$, are at least every report in $E$. V4 holds because $j$ has no lock in epoch $t$ and has sent no \msg{Prepare} in view 0: only $p$ can sign a proposal of view 0, and it signs one. Finally $j$ is still in view 0: its timer runs until $r_j+\tvc>F+6\delta$, and it cannot hold $f+1$ \msg{ViewChange} messages for $(t,1)$ earlier, because one of them would be honest and honest nodes send them only when their timers expire. By \ref{r:prep}, $j$ sends \msg{Prepare} when the proposal has arrived and $j$ has entered epoch $t$, hence by $F+4\delta$.
+
+Every honest node therefore holds $n-f\ge q$ \msg{Prepare} messages and the bundle by $F+5\delta\le r_j+\tacc+\delta$, locks the bundle and sends \msg{Commit} (\ref{r:lock}), and every honest node holds $q$ \msg{Commit} messages by $F+6\delta<r_j+\tvc$ and finalizes. Since $r_j\ge F$ for all honest $j$, this is within $6\delta$ of the earliest honest reference time.
+
+\emph{(i), view $v\ge1$.} Let $R$ be the earliest honest reference time for view $v$ and $p=L(t,v)$ honest. The node that attains $R$ forwards $f+1$ \msg{ViewChange} messages (\ref{r:enter}), so $R\le r_j(t,v)\le R+\delta$ for every honest $j$. Each honest $j$ has sent its own \msg{ViewChange} for $(t,v)$ by $r_j(t,v)$ (\ref{r:timer}, \ref{r:enter}), and the copy for $p$, with the tip certificates and the bundle of a reported prepare certificate, arrives by $R+2\delta\le r_p+2\delta$. So at $r_p+2\delta\le R+3\delta$, $p$ holds usable messages from all $n-f\ge q$ honest nodes and proposes; it need not wait for a bundle that only faulty nodes report without sending it, because \ref{r:leadv} does not oblige it to use their messages. The first \msg{ViewChange} that an honest node sends in epoch $t$ is sent when its timer of view 0 expires, which is later than $F+6\delta$, and every reference time of a view $v\ge1$ needs an honest \msg{ViewChange}. So $R>F+6\delta$ and, by Lemma~\ref{lem:avail}, $p$ and all honest nodes have entered epoch $t$ and $p$ holds $q$ usable \msg{Endorse} messages.
+
+Let $j$ be honest. V1: the proposal arrives by $R+4\delta\le r_j+\tacc$. V2 and V5 hold by construction. If $N_v$ reports no prepare certificate, no honest node is locked, since $N_v$ contains the message of every honest node and a locked node reports the certificate of its lock; the bundle is fresh, V3 holds as in view 0, with the tip reports of $N_v$ included, and V4 holds. If $N_v$ reports one, let $(u^*,\beta^*)$ be the highest and suppose $j$ is locked on $\beta_j$ in view $u_j$. The message of $j$ in $N_v$ reports a prepare certificate of a view at least $u_j$, so $u^*\ge u_j$. If $u^*>u_j$, V4 holds by its last clause; if $u^*=u_j$, then $\beta^*=\beta_j$ by Lemma~\ref{lem:onepc}. In all cases $j$ accepts, and $j$ is in view $v$ when the proposal arrives, because its timer runs until $r_j+\tvc>R+6\delta$ and no honest node sends \msg{ViewChange} for $(t,v+1)$ before its timer expires. As in view 0, all honest nodes hold $q$ \msg{Prepare} messages by $R+5\delta\le r_j+\tacc+\delta$, lock, and hold $q$ \msg{Commit} messages by $R+6\delta<r_j+\tvc$.
+
+\emph{(ii).} Suppose view $v$ does not finalize. Every honest node sends \msg{ViewChange} for $(t,v+1)$ by $r_j(t,v)+\tvc$, and $f+1$ of these messages reach every honest node $\delta$ later. With $r_j(t,0)\le F+2\delta$ and $r_j(t,v)\le R_v+\delta$ for $v\ge1$, where $R_v$ is the earliest honest reference time of view $v$, we get $R_1\le F+\tvc+3\delta$ and $R_{v+1}\le R_v+\tvc+2\delta$. With an honest leader, view 0 finalizes by $F+6\delta$ and view $v\ge1$ by $R_v+6\delta$. Each failed view thus moves the bound by at most $\tvc+3\delta$.
+
+\emph{(iii).} Every finalized bundle has a prepare certificate, so an honest node found it valid. If it is fresh, V3 held; a re-proposed bundle is unchanged, so V3 held when it was first prepared. Hence $C_t$ is at least every tip report in $E_t$. $E_t$ has $q$ signers, and by Lemma~\ref{lem:q} one of them is among the $f+1$ honest nodes that held the certificate when they endorsed; its report covers the vertex. No timing assumption was used.
+\end{proof}
+
+\begin{remark}[Bounded inclusion, G2]
+After GST, a vertex $w$ that an honest node seals at time $T$ within its rate limit reaches every honest node by $T+\delta$, is acknowledged by all of them, and its certificate, which its owner broadcasts by $T+2\delta$, is held by every honest node by $T+3\delta$. By (iii), $w$ is in the cut of the first epoch $t$ such that epoch $t-1$ is first finalized at $T+3\delta$ or later. By (i) and (ii), and because at most $f$ consecutive leaders are faulty, each epoch takes bounded time, so $w$ is sequenced within bounded time after $T$. A faulty leader can leave $w$ out of $C_t$ only if at most $f$ honest nodes held its certificate when they endorsed epoch $t-1$.
+\end{remark}
+
+\section{Seed unpredictability and bounded bias}
+\label{sec:seed}
+
+For epoch $t$ and view $v$, let $\alpha_{t,v}$ be the first time at which the adversary holds $f+1$ signatures of honest nodes on \msg{Endorse} messages for epoch $t-1$ (if $v=0$) or on \msg{ViewChange} messages for $(t,v)$ (if $v\ge1$). All times are after GST, and~\eqref{eq:params} holds.
+
+\begin{lemma}[Earliest input]\label{lem:alpha}
+The adversary does not know the seed of any bundle that is fresh in view $v$ of epoch $t$ before $\alpha_{t,v}+\Tv(\lambda_{\min})/\Amax$, which is later than $\alpha_{t,v}+W$.
+\end{lemma}
+\begin{proof}
+The digest of a fresh bundle of view 0 covers $E$, and that of a fresh bundle of view $v\ge1$ covers $N=N_v$. A valid $E$ or $N_v$ contains the signatures of at least $q$ nodes, at least $q-f\ge f+1$ of them honest (Lemma~\ref{lem:q}). An honest node signs \msg{Endorse} for epoch $t-1$ only when it finalizes it, and \msg{ViewChange} for $(t,v)$ only under \ref{r:timer} or \ref{r:enter}. Signatures are unique and unforgeable, so before $\alpha_{t,v}$ the adversary cannot predict the VDF input $H(\textsc{Seed}\,\|\,t\,\|\,D(\beta))$ of any such bundle that honest nodes would accept. The difficulty of epoch $t$ is at least $\lambda_{\min}$ by V5 in epoch $t-1$, so by the VDF assumption the output, and with it the seed, is unknown to the adversary before $\alpha_{t,v}+\Tv(\lambda_{\min})/\Amax>\alpha_{t,v}+W$.
+\end{proof}
+
+\begin{lemma}[Decision time]\label{lem:decide}
+For every honest $j$, $r_j(t,v)\le\alpha_{t,v}+\delta$. Consequently no honest node sends \msg{Prepare} in view $v$ for a proposal that arrives after $\alpha_{t,v}+\tacc+\delta$, and no honest node locks a bundle in view $v$ after $\alpha_{t,v}+W$.
+\end{lemma}
+\begin{proof}
+An honest node sends its \msg{Endorse} and its \msg{ViewChange} to all nodes when it signs them. The $f+1$ honest signatures that the adversary holds at $\alpha_{t,v}$ were therefore sent to $j$ by $\alpha_{t,v}$ and arrive by $\alpha_{t,v}+\delta$; honest nodes endorse the same digest. So $j$ holds $f+1$ such messages by then, and messages of faulty nodes can only make $r_j$ earlier. The rest follows from V1 and \ref{r:lock}, since $r_j+\tacc+\delta\le\alpha_{t,v}+\tacc+2\delta=\alpha_{t,v}+W$.
+\end{proof}
+
+Call a bundle a \emph{candidate of view $v$} if it is fresh in view $v$ and receives \msg{Prepare} messages of view $v$ from at least $q-f$ honest nodes. By Lemma~\ref{lem:onepc} there is at most one, and only a candidate can ever have a prepare certificate of view $v$, whenever the faulty \msg{Prepare} messages that complete it are produced.
+
+\begin{theorem}[Seed unpredictability and bounded bias; Theorem~3 of the paper]\label{thm:seed}
+Assume~\eqref{eq:params} and that GST has passed.
+\begin{enumerate}[label=(\alph*)]
+\item For every view $v$, which bundle is the candidate of view $v$, and whether at least $f+1$ honest nodes lock it in view $v$, is settled by $\alpha_{t,v}+W$, before any party knows the seed of any bundle that is fresh in view $v$. If at least $f+1$ honest nodes lock it, it is the only bundle that can be finalized in epoch $t$, so the seed of the epoch can no longer change.
+\item The finalized bundle of epoch $t$ is the candidate of some view $v\le r$, where $r$ is the number of faulty leaders at the start of the epoch, that is, $L(t,0),\dots,L(t,r-1)$ are faulty and $L(t,r)$ is honest. The seeds of these at most $r+1$ candidates are independent and uniformly distributed. Hence, for every property that a uniformly random seed has with probability $p$, the seed of epoch $t$ has it with probability at most $1-(1-p)^{r+1}$, whatever the adversary does, and with probability $p$ if $L(t,0)$ is honest.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+(a) By Lemma~\ref{lem:decide}, every honest \msg{Prepare} of view $v$ is for a proposal that arrived by $\alpha_{t,v}+\tacc+\delta<\alpha_{t,v}+W$, and every honest lock of view $v$ happens by $\alpha_{t,v}+W$. A node that has not entered epoch $t$ when a proposal arrives judges it when it enters, with its arrival time (\ref{r:prep}); by Lemma~\ref{lem:avail}(c) this is by $F+3\delta\le\alpha_{t,0}+3\delta$, since honest nodes endorse at $F$ or later, and in a view $v\ge1$ all honest nodes have entered. All honest \msg{Prepare} messages of view $v$ are therefore sent by $\alpha_{t,v}+\tacc+\delta$. Both the candidate, which is defined by the honest \msg{Prepare} messages alone, and the set of honest nodes that lock it in view $v$ are therefore determined at $\alpha_{t,v}+W$. By Lemma~\ref{lem:alpha}, the adversary knows the seed of no fresh bundle of view $v$ at that time, and honest nodes, which start evaluating when they accept a proposal and take $\Tv\ge\Tv/\Amax$, do not either. Evaluating many bundles in parallel does not help the adversary, because the bound of Lemma~\ref{lem:alpha} holds for each of them. The last sentence is Lemma~\ref{lem:lock}.
+
+(b) A bundle is finalized in some view $u$ with a commit certificate, so it has a prepare certificate of view $u$ (Lemma~\ref{lem:onepc}). Honest nodes send \msg{Prepare} in view $u$ only for a bundle that is fresh in view $u$ or a justified re-proposal, and a justified re-proposal has a prepare certificate from an earlier view. By induction on $u$, every finalized bundle is fresh in some view $v\le u$ and has a prepare certificate of view $v$, so it is the candidate of view $v$. By Theorem~\ref{thm:live}(i), epoch $t$ is finalized in view $r$ or earlier, so $v\le r$.
+
+By (a), the candidate of each view $v<r$ is determined before the adversary knows the seed of any fresh bundle of that view. Its seed is therefore the image, under the VDF and the random oracle, of an input that was fixed without knowledge of the image, and the inputs of different views differ: it is uniformly distributed and independent of the seeds of the candidates of other views. The candidate of view $r$, if there is one, is a bundle proposed by the honest leader, with a seed nobody knows when it is proposed. The seed of the epoch is one of these at most $r+1$ values, selected by the adversary in whatever way, possibly knowing some of them. It has the property only if at least one of the candidates' seeds has it, which happens with probability at most $1-(1-p)^{r+1}$. If $L(t,0)$ is honest, $r=0$, and by Theorem~\ref{thm:live}(i) the only candidate is the bundle of the honest leader, whose seed has the property with probability $p$.
+\end{proof}
+
+\begin{remark}[Informed vetoes]\label{rem:veto}
+The bound of (b) is attained by the following strategy, which is the only lever that (a) leaves, and which the paper calls the informed veto. A faulty $L(t,v)$ shows its bundle to $q-f$ honest nodes only, shortly before their acceptance deadlines, and the faulty nodes keep their \msg{Prepare} messages to themselves. The bundle is then the candidate of view $v$, the adversary alone can complete its prepare certificate, and no honest node locks it. The view fails; by the time the \msg{ViewChange} messages of the next view are due, the adversary knows the seed and reports the certificate, which forces the re-proposal, or withholds it, after which a fresh bundle with a new seed follows. If some honest nodes, but at most $f$, locked the bundle, an honest next leader must re-propose it, because its $N_{v+1}$ contains their messages, but a faulty one can choose $N_{v+1}$ without them. A veto in view $v+1$ thus needs a view $v$ in which not every honest node locked the bundle, hence a faulty $L(t,v)$ by Theorem~\ref{thm:live}(i), and $r$ vetoes in one epoch need $r$ consecutive faulty leaders.
+\end{remark}
+
+\begin{proposition}[Frontrunning; Proposition~1 of the paper]\label{prop:front}
+Under the assumptions of Theorem~\ref{thm:seed}, suppose a transaction $a$ of an honest sender and transactions of $k$ distinct adversarial senders are in the same cut of an epoch that starts with $r$ faulty leaders. The adversary precedes $a$ with probability at most $1-(1+k)^{-(r+1)}$, which is $k/(k+1)$ for $r=0$. Copies and same-nonce variants of a transaction count once.
+\end{proposition}
+\begin{proof}
+For a fixed seed, the tickets of the $k+1$ senders are independent uniform values of the random oracle, so some adversarial sender has a smaller ticket than the sender of $a$ with probability $k/(k+1)$; a sender's transactions are placed at its ticket, and de-duplication by (sender, nonce) keeps one transaction per pair. The property ``an adversarial sender precedes the sender of $a$'' thus has probability $p=k/(k+1)$ under a uniformly random seed, and Theorem~\ref{thm:seed}(b) gives $1-(1-p)^{r+1}=1-(1+k)^{-(r+1)}$. The cut, and with it the set of senders, is part of each candidate bundle and is fixed with it.
+\end{proof}
+
+\section{When an assumption fails}
+\label{sec:fail}
+
+\paragraph{Before GST, or if delays exceed $\delta$.} Theorem~\ref{thm:cons} and Theorem~\ref{thm:live}(iii) use no timing assumption. Lemma~\ref{lem:onepc} does not either, so there is still at most one candidate per view. What fails is Lemma~\ref{lem:decide}: honest reference times can lie more than $\delta$ after $\alpha_{t,v}$, so acceptance windows and lock deadlines can still be open when the adversary knows the seeds of fresh bundles of the view. A faulty leader can then evaluate several bundles and show the one it prefers, and views with honest leaders can fail, which adds candidates. Each additional candidate costs a view change.
+
+\paragraph{If the adversary evaluates the VDF more than $\Amax$ times faster than honest nodes.} Lemma~\ref{lem:alpha} fails in the same way: in a view with a faulty leader, the adversary can know seeds before the deadlines. In a view with an honest leader, the leader proposes one bundle and all honest nodes lock it (Theorem~\ref{thm:live}(i)), so an epoch whose first leader is honest is not biased. Consistency, liveness and inclusion are not affected. The situation is that of a protocol whose seed is a hash of the bundle.
+
+\paragraph{Adaptive corruption.} The proofs of Lemmas~\ref{lem:q} to~\ref{lem:lock} and of Theorems~\ref{thm:cons} and~\ref{thm:live} only use that at most $f$ nodes are ever faulty, so they hold if the adversary corrupts nodes during the execution, as long as it corrupts at most $f$ in total. Theorem~\ref{thm:seed} holds with $r$ the number of leaders of epoch $t$ that are faulty when they lead. A static adversary meets $r$ consecutive faulty leaders with probability at most $(f/n)^r$ under a random $\pi$; an adaptive one can corrupt the leaders of a chosen epoch once $\pi$ is known and obtain $r=f$ there.
+
+\section{Encoding in the implementation}
+\label{sec:impl}
+
+The implementation follows the rules above with the following encodings, none of which affects the proofs.
+\begin{itemize}
+\item A tip report has one byte per lane: the number of certified vertices that the sender holds beyond a cut it knows, saturating at 255, and one further byte that names this cut as the cut of the endorsed epoch minus a number of epochs. The number is 0 unless the sender finalized from a commit certificate before it received the bundle. A saturated entry under-reports, so Theorem~\ref{thm:live}(iii) then covers the first 255 vertices of a lane beyond that cut. \msg{ViewChange} messages report tips relative to $C_{t-1}$, and a node that has not entered epoch $t$ reports none.
+\item $E$ is stored as a signer bitmap, the tip reports and one aggregate BLS signature over the distinct \msg{Endorse} messages. Commit certificates are forwarded as one aggregate signature with a signer bitmap. The $f+1$ \msg{ViewChange} messages that \ref{r:enter} forwards are replaced by an aggregate of a second signature that each \msg{ViewChange} carries on $(t,v)$ alone.
+\item Acknowledgments and votes are not verified one by one: a node aggregates a quorum of them and verifies the aggregate, falling back to individual verification if it fails.
+\item A node retries a bundle request every $2\delta$ with the next $f+1$ signers.
+\item The proofs take local computation to be instantaneous, so in a deployment $\delta$ has to cover the time to verify a message as well as its network delay. Two measures keep this time small for proposals. A proposal counts as arrived, for V1, when it is received, before its signatures are checked. The \msg{ViewChange} messages of $N_v$ are checked as two aggregate signatures, one over the common message $(t,v)$ and one over their distinct contents, and a prepare certificate that several of them report is checked once. Checked one by one, the messages of a committee of 32 took longer to verify than the margin that our $\delta$ leaves above the network delay, and views with honest leaders failed in the emulation.
+\end{itemize}
+
+\end{document}

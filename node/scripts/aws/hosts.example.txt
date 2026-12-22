@@ -1,0 +1,9 @@
+# role   ssh target                      address used by the other nodes   region (0 Sydney, 1 Singapore, 2 Oregon)
+node     ubuntu@syd-1.example            10.0.1.11                         0
+node     ubuntu@sin-1.example            10.1.1.11                         1
+node     ubuntu@pdx-1.example            10.2.1.11                         2
+node     ubuntu@syd-2.example            10.0.1.12                         0
+# ... one line per node; list them round-robin over the regions, as the emulation places them
+client   ubuntu@syd-c.example            0
+client   ubuntu@sin-c.example            1
+client   ubuntu@pdx-c.example            2

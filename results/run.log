@@ -1,0 +1,10 @@
+consistency: 60 runs in 10s
+latency: 50 runs in 59s
+load: 100 runs in 73s
+microblock: 120 runs in 38s
+fairness: 30 runs in 56s
+race: 20 runs in 22s
+frontrun: 40 runs in 28s
+censor: 50 runs in 12s
+withhold: 50 runs in 12s
+kscale: 100 runs in 27s

@@ -1,0 +1,4 @@
+go version go1.24.7 linux/amd64
+2026-12-19T19:38:17Z
+2
+model name	: Intel(R) Xeon(R) Processor @ 2.30GHz

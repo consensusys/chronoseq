@@ -1,0 +1,5 @@
+newview_verify_ms,n=32,batched_proposal=9.50,one_by_one_viewchanges=53.28
+newview_verify_ms,n=32,batched_proposal=11.64,one_by_one_viewchanges=61.26
+newview_verify_ms,n=32,batched_proposal=14.94,one_by_one_viewchanges=52.48
+newview_verify_ms,n=32,batched_proposal=19.04,one_by_one_viewchanges=72.81
+newview_verify_ms,n=32,batched_proposal=9.56,one_by_one_viewchanges=58.82

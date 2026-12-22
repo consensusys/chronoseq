@@ -1,0 +1,17 @@
+[package]
+name = "chronoseq-emu"
+description = "ChronoSeq nodes in deterministic virtual time: wide-area delays, link bandwidth and CPU costs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chronoseq-types = { path = "../types" }
+chronoseq-crypto = { path = "../crypto" }
+chronoseq-core = { path = "../core" }
+chronoseq-gorand = { path = "../gorand" }
+
+[[bin]]
+name = "emu"
+path = "src/bin/emu.rs"

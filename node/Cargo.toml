@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/gorand", "crates/types", "crates/crypto", "crates/core", "crates/emu", "crates/rt"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+sha2 = "0.10"
+blst = { version = "=0.3.14", features = ["no-threads"] }
+cc = "1"
+
+[profile.release]
+opt-level = 3
+debug = false
+
+[profile.test]
+opt-level = 2

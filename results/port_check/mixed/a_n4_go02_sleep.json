@@ -1,0 +1,57 @@
+{
+ "epochs_final": 104,
+ "epochs_sequenced": 101,
+ "disagreements": 0,
+ "view_change_epochs": 0,
+ "cut_interval": 0.2785124999999997,
+ "vdf_mean_s": 0.7504903879876543,
+ "vdf_evaluations": 405,
+ "vdf_proofs_checked": 0,
+ "vdf_proofs_valid": 0,
+ "vdf_verify_ms": null,
+ "cpu_cores_mean": 0.17054625776954382,
+ "sent_payload_kBps": 81.05303502792825,
+ "sent_lane_kBps": 12.27423951566244,
+ "sent_agree_kBps": 10.266288490052517,
+ "sent_fetch_kBps": 0.0,
+ "invalid": 0,
+ "dropped_frames": 0,
+ "view_changes_sent": 0,
+ "go_nodes": [
+  0,
+  2
+ ],
+ "rust_nodes": [
+  1,
+  3
+ ],
+ "client": "rust",
+ "client_result": {
+  "duration": 20.0,
+  "p50": 1.190807154,
+  "p95": 1.371016059,
+  "p99": 1.413955219,
+  "rate": 200.0,
+  "receipts": 4096,
+  "receipts_by_node": [
+   1030,
+   996,
+   1011,
+   1059
+  ],
+  "sent": 4096,
+  "sent_by_node": [
+   1030,
+   996,
+   1011,
+   1059
+  ],
+  "sequenced_in_window": 3604,
+  "window": 3604
+ },
+ "epochs_final_at_all": 104,
+ "epochs_final_identical": 104,
+ "epochs_sequenced_at_all": 101,
+ "epochs_order_identical": 101,
+ "transactions_in_identical_epochs": 4096
+}

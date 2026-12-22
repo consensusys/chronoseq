@@ -1,0 +1,69 @@
+{
+ "epochs_final": 81,
+ "epochs_sequenced": 80,
+ "disagreements": 0,
+ "view_change_epochs": 0,
+ "cut_interval": 0.3672724999999999,
+ "vdf_mean_s": 0.75083775459375,
+ "vdf_evaluations": 640,
+ "vdf_proofs_checked": 0,
+ "vdf_proofs_valid": 0,
+ "vdf_verify_ms": null,
+ "cpu_cores_mean": 0.1387837468210013,
+ "sent_payload_kBps": 90.23987901334,
+ "sent_lane_kBps": 8.15675038446268,
+ "sent_agree_kBps": 17.79231416696582,
+ "sent_fetch_kBps": 0.0,
+ "invalid": 0,
+ "dropped_frames": 0,
+ "view_changes_sent": 0,
+ "go_nodes": [
+  0,
+  2,
+  4,
+  6
+ ],
+ "rust_nodes": [
+  1,
+  3,
+  5,
+  7
+ ],
+ "client": "rust",
+ "client_result": {
+  "duration": 20.0,
+  "p50": 1.360918114,
+  "p95": 1.581868027,
+  "p99": 1.668316129,
+  "rate": 200.0,
+  "receipts": 3973,
+  "receipts_by_node": [
+   461,
+   523,
+   525,
+   502,
+   473,
+   493,
+   507,
+   489
+  ],
+  "sent": 3973,
+  "sent_by_node": [
+   461,
+   523,
+   525,
+   502,
+   473,
+   493,
+   507,
+   489
+  ],
+  "sequenced_in_window": 3459,
+  "window": 3459
+ },
+ "epochs_final_at_all": 81,
+ "epochs_final_identical": 81,
+ "epochs_sequenced_at_all": 80,
+ "epochs_order_identical": 80,
+ "transactions_in_identical_epochs": 3973
+}
